@@ -1,15 +1,36 @@
-// The module 'vscode' contains the VS Code extensibility API
-// Import the module and reference it with the alias vscode in your code below
 import * as vscode from "vscode";
 import ignore from "ignore";
-import * as path from "path";
 
-// This method is called when your extension is activated
-// Your extension is activated the very first time the command is executed
+function stripTrailingSlash(p: string): string {
+  return p.length > 1 && p.endsWith("/") ? p.slice(0, -1) : p;
+}
+
+function posixDirname(p: string): string {
+  const normalized = stripTrailingSlash(p);
+  const idx = normalized.lastIndexOf("/");
+  if (idx <= 0) {
+    return idx === 0 ? "/" : ".";
+  }
+  return normalized.slice(0, idx);
+}
+
+function posixRelative(from: string, to: string): string {
+  const base = stripTrailingSlash(from);
+  if (to === base) {
+    return "";
+  }
+  const prefix = base === "/" ? "/" : `${base}/`;
+  return to.startsWith(prefix) ? to.slice(prefix.length) : to;
+}
+
+function posixJoin(base: string, part: string): string {
+  if (base === "/") {
+    return `/${part}`;
+  }
+  return `${stripTrailingSlash(base)}/${part}`;
+}
+
 export function activate(context: vscode.ExtensionContext) {
-  // The command has been defined in the package.json file
-  // Now provide the implementation of the command with registerCommand
-  // The commandId parameter must match the command field in package.json
   const disposable = vscode.commands.registerCommand(
     "mass-formatter.formatAllFiles",
     async () => {
@@ -19,6 +40,8 @@ export function activate(context: vscode.ExtensionContext) {
         return;
       }
       const workspaceFolder = workspaceFolders[0];
+      const rootPath = stripTrailingSlash(workspaceFolder.uri.path);
+      const decoder = new TextDecoder();
 
       // Find all .gitignore files in the workspace
       const gitignoreUris = await vscode.workspace.findFiles("**/.gitignore");
@@ -27,8 +50,8 @@ export function activate(context: vscode.ExtensionContext) {
       for (const uri of gitignoreUris) {
         try {
           const content = await vscode.workspace.fs.readFile(uri);
-          gitignoreMap.set(path.dirname(uri.fsPath), content.toString());
-        } catch (e) {
+          gitignoreMap.set(posixDirname(uri.path), decoder.decode(content));
+        } catch {
           // ignore read errors
         }
       }
@@ -51,19 +74,20 @@ export function activate(context: vscode.ExtensionContext) {
           return ignoreCache.get(dir)!;
         }
 
-        const root = workspaceFolder.uri.fsPath;
         const ig = ignore();
         ig.add(ignoreGlobs);
 
-        const pathParts = path.relative(root, dir).split(path.sep).filter(Boolean);
-        let currentPath = root;
+        const pathParts = posixRelative(rootPath, dir)
+          .split("/")
+          .filter(Boolean);
+        let currentPath = rootPath;
 
         if (gitignoreMap.has(currentPath)) {
           ig.add(gitignoreMap.get(currentPath)!);
         }
 
         for (const part of pathParts) {
-          currentPath = path.join(currentPath, part);
+          currentPath = posixJoin(currentPath, part);
           if (gitignoreMap.has(currentPath)) {
             ig.add(gitignoreMap.get(currentPath)!);
           }
@@ -74,11 +98,11 @@ export function activate(context: vscode.ExtensionContext) {
       }
 
       const filesToFormat = allFiles.filter((file) => {
-        const relativePath = path.relative(
-          workspaceFolder.uri.fsPath,
-          file.fsPath
-        );
-        const dir = path.dirname(file.fsPath);
+        const relativePath = posixRelative(rootPath, file.path);
+        if (!relativePath) {
+          return false;
+        }
+        const dir = posixDirname(file.path);
         const ig = getIgnoreForDir(dir);
         return !ig.ignores(relativePath);
       });
