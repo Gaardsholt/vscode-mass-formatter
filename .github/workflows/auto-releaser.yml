@@ -6,20 +6,36 @@ on:
   # Or on a schedule
   schedule:
     # At 13:37 on day-of-month 7.
-    - cron: "37 13 7 * *"
+    - cron: '37 13 7 * *'
 
 jobs:
   release:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      tag: ${{ steps.publish_draft.outputs.tag }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        
-      - name: Publish Release
+      - name: Publish latest draft release
+        id: publish_draft
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          DRAFT_RELEASE=$(gh release list --json "isDraft,tagName" --jq '.[] | select(.isDraft == true).tagName')
-          gh release edit "$DRAFT_RELEASE" --draft=false --latest
+          tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft --jq '[.[] | select(.isDraft)] | first | .tagName // empty')
+          if [ -z "$tag" ]; then
+            echo "No draft release found. Skipping."
+            exit 0
+          fi
+          echo "Publishing draft release $tag"
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: release
+    if: ${{ needs.release.outputs.tag != '' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/build.yml
+    with:
+      release_tag: ${{ needs.release.outputs.tag }}
