@@ -1,10 +1,13 @@
 {
   "compilerOptions": {
-    "module": "Node16",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
     "target": "ES2022",
-    "lib": ["ES2022"],
-    "sourceMap": true,
+    "lib": ["ES2022", "DOM"],
     "rootDir": "src",
-    "strict": true
-  }
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "include": ["src"]
 }

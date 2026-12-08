@@ -40,11 +40,17 @@ jobs:
         run: npm ci
 
       - parallel:
-          - name: Compile
-            run: npm run compile
+          - name: Typecheck
+            run: npm run check-types
 
           - name: Lint
             run: npm run lint
+
+          - name: Test
+            run: npm test
+
+          - name: Build desktop and web bundles
+            run: node esbuild.mjs --production
 
       - name: Package vscode extension
         run: npm run package
